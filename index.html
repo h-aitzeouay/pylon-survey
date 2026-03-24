@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#00ffc8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PylonSurvey">
+<meta name="description" content="Relevé géométrique pylônes - ingénierie.com">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+<link rel="apple-touch-icon" href="./icons/icon-512.png">
+<title>Pylon Survey Pro - ingénierie.com</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body,#root{width:100%;min-height:100vh;min-height:100dvh;background:#060a10;overflow-x:hidden}
+body{font-family:'JetBrains Mono','Fira Code','SF Mono','Courier New',monospace;color:#d0dae8;-webkit-font-smoothing:antialiased}
+input,select,textarea,button{font-family:inherit}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:#060a10}::-webkit-scrollbar-thumb{background:#1a2332;border-radius:4px}
+/* Splash screen */
+#splash{position:fixed;top:0;left:0;width:100%;height:100%;background:#060a10;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;transition:opacity .5s}
+#splash.hide{opacity:0;pointer-events:none}
+#splash svg{width:120px;height:120px;animation:pulse 1.5s ease-in-out infinite}
+#splash h1{color:#00ffc8;font-size:16px;letter-spacing:3px;margin-top:20px;text-transform:uppercase}
+#splash p{color:#4e6078;font-size:11px;margin-top:8px;letter-spacing:2px}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.05);opacity:.8}}
+/* Install banner */
+#install-banner{display:none;position:fixed;bottom:0;left:0;right:0;background:#0e1319;border-top:1px solid #1a2332;padding:14px 16px;z-index:9998;animation:slideUp .3s ease}
+#install-banner.show{display:flex;align-items:center;gap:12px}
+@keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
+</style>
+</head>
+<body>
+
+<!-- Splash Screen -->
+<div id="splash">
+  <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect width="120" height="120" rx="24" fill="#0a1628"/>
+    <line x1="38" y1="92" x2="50" y2="25" stroke="#00ffc8" stroke-width="3" stroke-linecap="round"/>
+    <line x1="82" y1="92" x2="70" y2="25" stroke="#00ffc8" stroke-width="3" stroke-linecap="round"/>
+    <line x1="50" y1="25" x2="70" y2="25" stroke="#00ffc8" stroke-width="2.5"/>
+    <line x1="42" y1="75" x2="78" y2="75" stroke="#00ffc8" stroke-width="1.5" opacity=".5"/>
+    <line x1="45" y1="58" x2="75" y2="58" stroke="#00ffc8" stroke-width="1.5" opacity=".5"/>
+    <line x1="48" y1="41" x2="72" y2="41" stroke="#00ffc8" stroke-width="1.5" opacity=".5"/>
+    <line x1="42" y1="75" x2="75" y2="58" stroke="#00b4d8" stroke-width="1" opacity=".3"/>
+    <line x1="78" y1="75" x2="45" y2="58" stroke="#00b4d8" stroke-width="1" opacity=".3"/>
+    <line x1="30" y1="41" x2="90" y2="41" stroke="#ffd54f" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="30" cy="41" r="3" fill="#ffd54f"/><circle cx="90" cy="41" r="3" fill="#ffd54f"/>
+    <line x1="32" y1="58" x2="88" y2="58" stroke="#ffd54f" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="25" y1="92" x2="95" y2="92" stroke="#253040" stroke-width="1.5" stroke-dasharray="5,3"/>
+    <text x="60" y="108" text-anchor="middle" font-family="monospace" font-size="8" font-weight="900" fill="#00ffc8" letter-spacing="1">INGENIERIE</text>
+  </svg>
+  <h1>Pylon Survey</h1>
+  <p>ingénierie.com</p>
+</div>
+
+<!-- Install Banner -->
+<div id="install-banner">
+  <div style="flex:1">
+    <div style="font-size:12px;font-weight:800;color:#00ffc8">Installer l'application</div>
+    <div style="font-size:10px;color:#4e6078;margin-top:2px">Accès rapide + mode hors-ligne</div>
+  </div>
+  <button onclick="installPWA()" style="padding:8px 18px;border-radius:6px;border:none;background:#00ffc8;color:#060a10;font-size:11px;font-weight:900;cursor:pointer;font-family:inherit">INSTALLER</button>
+  <button onclick="dismissInstall()" style="padding:8px;border:none;background:transparent;color:#4e6078;cursor:pointer;font-size:16px">✕</button>
+</div>
+
+<div id="root"></div>
+
+<!-- React & Babel -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+
+<script>
+// ═══════ SERVICE WORKER & PWA INSTALL ═══════
+let deferredPrompt;
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('./sw.js').then(r=>console.log('SW registered')).catch(e=>console.log('SW error',e));
+}
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); deferredPrompt = e;
+  document.getElementById('install-banner').classList.add('show');
+});
+function installPWA(){
+  if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(()=>{deferredPrompt=null;document.getElementById('install-banner').classList.remove('show')})}
+}
+function dismissInstall(){document.getElementById('install-banner').classList.remove('show')}
+window.addEventListener('appinstalled',()=>{document.getElementById('install-banner').classList.remove('show')});
+// Hide splash after load
+window.addEventListener('load',()=>{setTimeout(()=>{document.getElementById('splash').classList.add('hide')},1200)});
+</script>
+
+<script type="text/babel">
+const{useState,useRef,useEffect,useCallback}=React;
+
+// ═══════ LOCAL STORAGE PERSISTENCE ═══════
+const DB_KEY='pylon_survey_data';
+function loadData(){try{const d=localStorage.getItem(DB_KEY);return d?JSON.parse(d):[]}catch(e){return[]}}
+function saveData(surveys){try{localStorage.setItem(DB_KEY,JSON.stringify(surveys))}catch(e){}}
+
+// ═══════ CATALOGUE NORMALISÉ ═══════
+const CATALOG={
+  L_equal:[
+    {label:"L 20×20×3",a:20,e:3,A:1.12,P:0.88,Ix:0.39,Iy:0.39},
+    {label:"L 25×25×3",a:25,e:3,A:1.42,P:1.12,Ix:0.80,Iy:0.80},
+    {label:"L 30×30×3",a:30,e:3,A:1.74,P:1.36,Ix:1.40,Iy:1.40},
+    {label:"L 30×30×4",a:30,e:4,A:2.27,P:1.78,Ix:1.77,Iy:1.77},
+    {label:"L 35×35×4",a:35,e:4,A:2.67,P:2.10,Ix:2.85,Iy:2.85},
+    {label:"L 40×40×4",a:40,e:4,A:3.08,P:2.42,Ix:4.47,Iy:4.47},
+    {label:"L 40×40×5",a:40,e:5,A:3.79,P:2.97,Ix:5.43,Iy:5.43},
+    {label:"L 45×45×5",a:45,e:5,A:4.30,P:3.38,Ix:7.84,Iy:7.84},
+    {label:"L 50×50×5",a:50,e:5,A:4.80,P:3.77,Ix:10.96,Iy:10.96},
+    {label:"L 50×50×6",a:50,e:6,A:5.69,P:4.47,Ix:12.76,Iy:12.76},
+    {label:"L 60×60×5",a:60,e:5,A:5.82,P:4.57,Ix:19.40,Iy:19.40},
+    {label:"L 60×60×6",a:60,e:6,A:6.91,P:5.42,Ix:22.76,Iy:22.76},
+    {label:"L 60×60×8",a:60,e:8,A:9.03,P:7.09,Ix:28.90,Iy:28.90},
+    {label:"L 65×65×7",a:65,e:7,A:8.70,P:6.83,Ix:33.40,Iy:33.40},
+    {label:"L 70×70×7",a:70,e:7,A:9.40,P:7.38,Ix:42.40,Iy:42.40},
+    {label:"L 75×75×8",a:75,e:8,A:11.50,P:9.03,Ix:59.60,Iy:59.60},
+    {label:"L 80×80×8",a:80,e:8,A:12.30,P:9.66,Ix:73.70,Iy:73.70},
+    {label:"L 80×80×10",a:80,e:10,A:15.10,P:11.90,Ix:88.90,Iy:88.90},
+    {label:"L 90×90×9",a:90,e:9,A:15.50,P:12.20,Ix:117,Iy:117},
+    {label:"L 90×90×10",a:90,e:10,A:17.10,P:13.40,Ix:128,Iy:128},
+    {label:"L 100×100×10",a:100,e:10,A:19.20,P:15.10,Ix:177,Iy:177},
+    {label:"L 100×100×12",a:100,e:12,A:22.70,P:17.80,Ix:207,Iy:207},
+    {label:"L 120×120×12",a:120,e:12,A:27.50,P:21.60,Ix:368,Iy:368},
+    {label:"L 120×120×15",a:120,e:15,A:34.00,P:26.60,Ix:448,Iy:448},
+    {label:"L 150×150×15",a:150,e:15,A:43.00,P:33.80,Ix:898,Iy:898},
+    {label:"L 200×200×20",a:200,e:20,A:76.00,P:59.90,Ix:2700,Iy:2700},
+  ],
+  L:[
+    {label:"L 40×20×4",a:40,b:20,e:4,A:2.27,P:1.78,Ix:3.60,Iy:0.73},
+    {label:"L 50×30×5",a:50,b:30,e:5,A:3.78,P:2.96,Ix:8.55,Iy:2.40},
+    {label:"L 60×40×5",a:60,b:40,e:5,A:4.79,P:3.76,Ix:15.50,Iy:5.40},
+    {label:"L 60×40×6",a:60,b:40,e:6,A:5.68,P:4.46,Ix:18.10,Iy:6.30},
+    {label:"L 70×50×6",a:70,b:50,e:6,A:6.91,P:5.42,Ix:29.20,Iy:11.10},
+    {label:"L 75×50×7",a:75,b:50,e:7,A:8.40,P:6.56,Ix:39.40,Iy:12.80},
+    {label:"L 80×60×7",a:80,b:60,e:7,A:9.40,P:7.36,Ix:47.60,Iy:20.60},
+    {label:"L 100×65×8",a:100,b:65,e:8,A:12.70,P:10.00,Ix:103,Iy:28.50},
+    {label:"L 100×75×10",a:100,b:75,e:10,A:16.60,P:13.00,Ix:140,Iy:48.00},
+    {label:"L 120×80×10",a:120,b:80,e:10,A:19.10,P:15.00,Ix:230,Iy:63.50},
+    {label:"L 150×90×12",a:150,b:90,e:12,A:27.50,P:21.60,Ix:530,Iy:113},
+    {label:"L 200×100×14",a:200,b:100,e:14,A:40.30,P:31.60,Ix:1440,Iy:184},
+  ],
+  IPE:[
+    {label:"IPE 80",h:80,A:7.64,P:6.00,Ix:80.1,Iy:8.49},{label:"IPE 100",h:100,A:10.3,P:8.10,Ix:171,Iy:15.9},
+    {label:"IPE 120",h:120,A:13.2,P:10.4,Ix:318,Iy:27.7},{label:"IPE 140",h:140,A:16.4,P:12.9,Ix:541,Iy:44.9},
+    {label:"IPE 160",h:160,A:20.1,P:15.8,Ix:869,Iy:68.3},{label:"IPE 180",h:180,A:23.9,P:18.8,Ix:1317,Iy:101},
+    {label:"IPE 200",h:200,A:28.5,P:22.4,Ix:1943,Iy:142},{label:"IPE 220",h:220,A:33.4,P:26.2,Ix:2772,Iy:205},
+    {label:"IPE 240",h:240,A:39.1,P:30.7,Ix:3892,Iy:284},{label:"IPE 270",h:270,A:45.9,P:36.1,Ix:5790,Iy:420},
+    {label:"IPE 300",h:300,A:53.8,P:42.2,Ix:8356,Iy:604},{label:"IPE 360",h:360,A:72.7,P:57.1,Ix:16270,Iy:1043},
+    {label:"IPE 400",h:400,A:84.5,P:66.3,Ix:23130,Iy:1318},{label:"IPE 500",h:500,A:116,P:90.7,Ix:48200,Iy:2142},
+    {label:"IPE 600",h:600,A:156,P:122,Ix:92080,Iy:3387},
+  ],
+  HEA:[
+    {label:"HEA 100",h:96,A:21.2,P:16.7,Ix:349,Iy:134},{label:"HEA 120",h:114,A:25.3,P:19.9,Ix:606,Iy:231},
+    {label:"HEA 160",h:152,A:38.8,P:30.4,Ix:1673,Iy:616},{label:"HEA 200",h:190,A:53.8,P:42.3,Ix:3692,Iy:1336},
+    {label:"HEA 240",h:230,A:76.8,P:60.3,Ix:7763,Iy:2769},{label:"HEA 300",h:290,A:113,P:88.3,Ix:18260,Iy:6310},
+    {label:"HEA 360",h:360,A:143,P:112,Ix:33090,Iy:7887},{label:"HEA 400",h:390,A:159,P:125,Ix:45070,Iy:8564},
+  ],
+  HEB:[
+    {label:"HEB 100",h:100,A:26.0,P:20.4,Ix:450,Iy:167},{label:"HEB 120",h:120,A:34.0,P:26.7,Ix:864,Iy:318},
+    {label:"HEB 160",h:160,A:54.3,P:42.6,Ix:2492,Iy:889},{label:"HEB 200",h:200,A:78.1,P:61.3,Ix:5696,Iy:2003},
+    {label:"HEB 240",h:240,A:106,P:83.2,Ix:11260,Iy:3923},{label:"HEB 300",h:300,A:149,P:117,Ix:25170,Iy:8563},
+    {label:"HEB 400",h:400,A:198,P:155,Ix:57680,Iy:10820},{label:"HEB 500",h:500,A:239,P:187,Ix:107200,Iy:12620},
+  ],
+  UPN:[
+    {label:"UPN 80",h:80,A:11.0,P:8.64,Ix:106,Iy:19.4},{label:"UPN 100",h:100,A:13.5,P:10.6,Ix:206,Iy:29.3},
+    {label:"UPN 120",h:120,A:17.0,P:13.4,Ix:364,Iy:43.2},{label:"UPN 140",h:140,A:20.4,P:16.0,Ix:605,Iy:62.7},
+    {label:"UPN 160",h:160,A:24.0,P:18.8,Ix:925,Iy:85.3},{label:"UPN 200",h:200,A:32.2,P:25.3,Ix:1910,Iy:148},
+    {label:"UPN 240",h:240,A:42.3,P:33.2,Ix:3600,Iy:248},{label:"UPN 300",h:300,A:58.8,P:46.2,Ix:8030,Iy:495},
+  ],
+  tube_rond:[
+    {label:"Ø42.4×3.2",diam:42.4,e:3.2,A:3.94,P:3.09,Ix:7.01,Iy:7.01},
+    {label:"Ø60.3×3.6",diam:60.3,e:3.6,A:6.41,P:5.03,Ix:23.5,Iy:23.5},
+    {label:"Ø76.1×3.6",diam:76.1,e:3.6,A:8.20,P:6.44,Ix:48.8,Iy:48.8},
+    {label:"Ø88.9×4.0",diam:88.9,e:4.0,A:10.7,P:8.38,Ix:82.5,Iy:82.5},
+    {label:"Ø114.3×5.0",diam:114.3,e:5.0,A:17.2,P:13.5,Ix:218,Iy:218},
+    {label:"Ø139.7×5.0",diam:139.7,e:5.0,A:21.2,P:16.6,Ix:397,Iy:397},
+    {label:"Ø168.3×6.3",diam:168.3,e:6.3,A:32.1,P:25.2,Ix:876,Iy:876},
+    {label:"Ø219.1×8.0",diam:219.1,e:8.0,A:53.1,P:41.6,Ix:2480,Iy:2480},
+    {label:"Ø273×6.3",diam:273,e:6.3,A:52.8,P:41.4,Ix:3910,Iy:3910},
+    {label:"Ø323.9×8",diam:323.9,e:8.0,A:79.4,P:62.3,Ix:8100,Iy:8100},
+  ],
+  tube_carre:[
+    {label:"□40×4",c:40,e:4,A:5.43,P:4.27,Ix:11.2,Iy:11.2},
+    {label:"□50×5",c:50,e:5,A:8.54,P:6.71,Ix:27.7,Iy:27.7},
+    {label:"□60×5",c:60,e:5,A:10.5,P:8.28,Ix:50.4,Iy:50.4},
+    {label:"□80×5",c:80,e:5,A:14.6,P:11.4,Ix:128,Iy:128},
+    {label:"□100×6",c:100,e:6,A:22.1,P:17.4,Ix:304,Iy:304},
+    {label:"□120×8",c:120,e:8,A:35.0,P:27.5,Ix:678,Iy:678},
+    {label:"□150×8",c:150,e:8,A:44.6,P:35.0,Ix:1390,Iy:1390},
+  ],
+  fer_plat:[
+    {label:"30×4",b:30,e:4,A:1.20,P:0.94,Ix:0.16,Iy:0.90},
+    {label:"40×5",b:40,e:5,A:2.00,P:1.57,Ix:0.417,Iy:2.67},
+    {label:"50×6",b:50,e:6,A:3.00,P:2.36,Ix:0.90,Iy:6.25},
+    {label:"60×6",b:60,e:6,A:3.60,P:2.83,Ix:1.08,Iy:10.8},
+    {label:"80×8",b:80,e:8,A:6.40,P:5.02,Ix:3.41,Iy:34.1},
+    {label:"100×10",b:100,e:10,A:10.0,P:7.85,Ix:8.33,Iy:83.3},
+  ],
+  rond:[
+    {label:"Ø10",diam:10,A:0.785,P:0.617,Ix:0.049,Iy:0.049},
+    {label:"Ø12",diam:12,A:1.13,P:0.888,Ix:0.102,Iy:0.102},
+    {label:"Ø16",diam:16,A:2.01,P:1.58,Ix:0.322,Iy:0.322},
+    {label:"Ø20",diam:20,A:3.14,P:2.47,Ix:0.785,Iy:0.785},
+    {label:"Ø25",diam:25,A:4.91,P:3.85,Ix:1.92,Iy:1.92},
+    {label:"Ø30",diam:30,A:7.07,P:5.55,Ix:3.98,Iy:3.98},
+  ],
+};
+
+const PROFILE_TYPES=[
+  {id:"L",label:"Cornière L inégale",fields:["a","b","e"]},{id:"L_equal",label:"Cornière L égale",fields:["a","e"]},
+  {id:"tube_rond",label:"Tube rond",fields:["diam","e"]},{id:"tube_carre",label:"Tube carré",fields:["c","e"]},
+  {id:"tube_rect",label:"Tube rectangulaire",fields:["a","b","e"]},
+  {id:"UPN",label:"UPN",fields:["h"]},{id:"HEA",label:"HEA",fields:["h"]},{id:"HEB",label:"HEB",fields:["h"]},{id:"IPE",label:"IPE",fields:["h"]},
+  {id:"fer_plat",label:"Fer plat",fields:["b","e"]},{id:"rond",label:"Rond plein",fields:["diam"]},
+];
+const MEMBER_TYPES=[
+  {id:"montant",label:"Montants",color:"#ef5350",icon:"║"},{id:"diagonale",label:"Diagonales",color:"#ffa726",icon:"╲"},
+  {id:"traverse",label:"Traverses",color:"#66bb6a",icon:"═"},{id:"contreventement",label:"Contrev.",color:"#42a5f5",icon:"╳"},
+  {id:"console",label:"Consoles",color:"#ab47bc",icon:"├"},{id:"autre",label:"Autre",color:"#78909c",icon:"•"},
+];
+const CABLE_TYPES=["Conducteur","Câble de garde","OPGW","Hauban","Autre"];
+const PYLON_TYPES=["Alignement","Angle","Arrêt","Dérivation","Ancrage","Autre"];
+const PYLON_STRUCTURES=["Treillis","Tubulaire","Béton","Bois","Hybride"];
+const SECTION_SHAPES=["Carrée","Rectangulaire","Triangulaire","Circulaire"];
+
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function emptyT(i){return{id:uid(),nom:"Tronçon "+(i+1),hauteurBas:"",hauteurHaut:"",largeurBas:"",largeurHaut:"",forme:"Carrée",
+  membres:[{id:uid(),type:"montant",profil:"",catalogRef:"",dims:{},props:{},nombre:""}]}}
+function emptyC(){return{id:uid(),type:"Conducteur",designation:"",diametre:"",section:"",nombre:"",remarque:""}}
+function emptyS(){return{id:uid(),pyloneId:"",site:"",typePylone:"",structure:"",photo:null,
+  hauteurTotale:"",empriseBase:"",verticalite:"OK",inclinaison:"",lat:"",lng:"",gpsAccuracy:"",
+  troncons:[emptyT(0)],cables:[],notes:"",timestamp:null}}
+
+function fmtP(p,d){
+  if(p==="L")return"L "+(d.a||"?")+"×"+(d.b||"?")+"×"+(d.e||"?");
+  if(p==="L_equal")return"L "+(d.a||"?")+"×"+(d.a||"?")+"×"+(d.e||"?");
+  if(p==="tube_rond")return"Ø"+(d.diam||"?")+"×"+(d.e||"?");
+  if(p==="tube_carre")return"□"+(d.c||"?")+"×"+(d.e||"?");
+  if(p==="tube_rect")return(d.a||"?")+"×"+(d.b||"?")+"×"+(d.e||"?");
+  if(["UPN","HEA","HEB","IPE"].includes(p)){const t=PROFILE_TYPES.find(x=>x.id===p);return(t?.label||"")+" "+(d.h||"?")}
+  if(p==="fer_plat")return(d.b||"?")+"×"+(d.e||"?");
+  if(p==="rond")return"Ø"+(d.diam||"?");return"—"}
+
+// ═══════ COLORS & STYLES ═══════
+const K={bg:"#060a10",card:"#0e1319",border:"#1a2332",accent:"#00ffc8",acc2:"#00b4d8",warn:"#ff7b3a",danger:"#ef5350",
+  text:"#d0dae8",dim:"#4e6078",dimmer:"#253040",purple:"#c49bff",gold:"#ffd54f"};
+const base={fontFamily:"inherit",boxSizing:"border-box"};
+const inp={...base,width:"100%",background:K.bg,border:"1px solid "+K.border,borderRadius:6,padding:"9px 10px",color:K.text,fontSize:12,outline:"none"};
+const sel={...inp,appearance:"none"};
+const chip=(a,c)=>({...base,padding:"6px 12px",borderRadius:5,fontSize:10,fontWeight:700,border:"1.5px solid "+(a?c||K.accent:K.border),
+  background:a?(c||K.accent)+"18":"transparent",color:a?(c||K.accent):K.dim,cursor:"pointer",whiteSpace:"nowrap"});
+const card=ac=>({background:K.card,border:"1px solid "+K.border,borderRadius:10,padding:"14px 14px 14px 18px",marginBottom:12,position:"relative",borderLeft:"3px solid "+(ac||K.border)});
+const secL={fontSize:9,fontWeight:900,letterSpacing:2,textTransform:"uppercase",color:K.dim,marginBottom:10,display:"flex",alignItems:"center",gap:7};
+const btnP={...base,width:"100%",padding:14,borderRadius:8,border:"none",background:"linear-gradient(135deg,"+K.accent+",#00b89c)",
+  color:"#060a10",fontSize:12,fontWeight:900,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:8,letterSpacing:1,textTransform:"uppercase"};
+const btnA={...base,width:"100%",padding:10,borderRadius:6,border:"1.5px dashed "+K.border,background:"transparent",
+  color:K.acc2,fontSize:10,fontWeight:900,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:6,textTransform:"uppercase"};
+const btnS={...base,padding:"7px 12px",borderRadius:6,border:"1.5px solid "+K.border,background:"transparent",color:K.dim,fontSize:10,fontWeight:700,cursor:"pointer",display:"flex",alignItems:"center",gap:5};
+const mTag=c=>({display:"inline-flex",alignItems:"center",gap:4,padding:"3px 8px",borderRadius:4,background:c+"18",color:c,fontSize:10,fontWeight:700});
+const mg={marginBottom:10};const row={display:"flex",gap:8};const col={flex:1};
+const lb={display:"block",fontSize:9,fontWeight:700,color:K.dim,marginBottom:4,letterSpacing:.5,textTransform:"uppercase"};
+
+// ═══════ CATALOG PICKER ═══════
+function CatalogPicker({profilType,onSelect,currentRef}){
+  const[open,setOpen]=useState(false);const[search,setSearch]=useState("");
+  const items=CATALOG[profilType]||[];
+  const filtered=items.filter(i=>i.label.toLowerCase().includes(search.toLowerCase()));
+  if(!items.length)return null;
+  return(<div style={mg}>
+    <button onClick={()=>setOpen(!open)} style={{...btnS,width:"100%",justifyContent:"center",borderColor:K.gold,color:K.gold}}>
+      {open?"✕ Fermer":"📖 Catalogue ("+items.length+" réf.)"}
+    </button>
+    {open&&<div style={{background:K.bg,border:"1px solid "+K.gold+"44",borderRadius:8,marginTop:6,padding:8,maxHeight:240,overflowY:"auto"}}>
+      <input style={{...inp,marginBottom:6,borderColor:K.gold+"44"}} placeholder="Rechercher..." value={search} onChange={e=>setSearch(e.target.value)}/>
+      {filtered.map((item,i)=>{const act=currentRef===item.label;return(
+        <div key={i} onClick={()=>{onSelect(item);setOpen(false);setSearch("")}}
+          style={{padding:"7px 9px",borderRadius:6,marginBottom:2,cursor:"pointer",background:act?K.gold+"18":"transparent",border:"1px solid "+(act?K.gold:"transparent")}}>
+          <div style={{fontSize:11,fontWeight:800,color:act?K.gold:K.text}}>{item.label}</div>
+          <div style={{display:"flex",gap:10,fontSize:8,color:K.dim,marginTop:2}}>
+            <span>A={item.A}cm²</span><span>P={item.P}kg/m</span><span>Ix={item.Ix}cm⁴</span><span>Iy={item.Iy}cm⁴</span>
+          </div>
+        </div>)})}
+      {!filtered.length&&<div style={{fontSize:10,color:K.dimmer,textAlign:"center",padding:14}}>Aucun résultat</div>}
+    </div>}
+  </div>)
+}
+
+// ═══════ MEMBER EDITOR ═══════
+function MemberEditor({membre,onChange,onRemove}){
+  const handleCat=item=>{const newD={};const pt=PROFILE_TYPES.find(p=>p.id===membre.profil);
+    if(pt)pt.fields.forEach(f=>{if(item[f]!==undefined)newD[f]=String(item[f])});
+    onChange({...membre,catalogRef:item.label,dims:newD,props:{A:item.A,P:item.P,Ix:item.Ix,Iy:item.Iy}})};
+  const fL={a:"a(mm)",b:"b(mm)",c:"c(mm)",e:"ép(mm)",h:"h(mm)",diam:"Ø(mm)"};
+  return(
+    <div style={{background:K.bg,border:"1px solid "+K.border,borderRadius:8,padding:10,marginBottom:8,position:"relative"}}>
+      <button onClick={onRemove} style={{position:"absolute",top:8,right:8,background:"transparent",border:"none",color:K.danger,cursor:"pointer"}}>✕</button>
+      <div style={{...row,marginBottom:8,flexWrap:"wrap",gap:4}}>
+        {MEMBER_TYPES.map(m=><button key={m.id} style={chip(membre.type===m.id,m.color)} onClick={()=>onChange({...membre,type:m.id})}>{m.icon} {m.label}</button>)}
+      </div>
+      <div style={mg}><label style={lb}>Profilé</label>
+        <select style={sel} value={membre.profil} onChange={e=>onChange({...membre,profil:e.target.value,dims:{},props:{},catalogRef:""})}>
+          <option value="">— Choisir —</option>{PROFILE_TYPES.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select>
+      </div>
+      {membre.profil&&<CatalogPicker profilType={membre.profil} onSelect={handleCat} currentRef={membre.catalogRef}/>}
+      {membre.profil&&<div style={{...row,flexWrap:"wrap",marginTop:4}}>
+        {(PROFILE_TYPES.find(p=>p.id===membre.profil)?.fields||[]).map(f=>(<div key={f} style={{flex:"1 0 65px",...mg}}><label style={lb}>{fL[f]||f}</label>
+          <input style={inp} type="number" placeholder="—" value={membre.dims[f]||""} onChange={e=>onChange({...membre,dims:{...membre.dims,[f]:e.target.value}})}/></div>))}
+      </div>}
+      {membre.props?.A&&<div style={{background:K.gold+"08",borderRadius:6,padding:8,border:"1px solid "+K.gold+"22",marginTop:6}}>
+        <div style={{fontSize:8,fontWeight:900,letterSpacing:1.5,color:K.gold,marginBottom:4,textTransform:"uppercase"}}>Caract. méca. {membre.catalogRef&&"— "+membre.catalogRef}</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"2px 10px"}}>
+          {[["Section A",membre.props.A+" cm²"],["Poids P",membre.props.P+" kg/m"],["Inertie Ix",membre.props.Ix+" cm⁴"],["Inertie Iy",membre.props.Iy+" cm⁴"]].map(([l,v])=>
+            <div key={l} style={{display:"flex",justifyContent:"space-between",fontSize:9}}><span style={{color:K.dim,fontWeight:600}}>{l}</span><span style={{color:K.gold,fontWeight:800}}>{v}</span></div>)}
+        </div></div>}
+      <div style={{...mg,marginTop:8}}><label style={lb}>Nombre</label><input style={{...inp,width:80}} type="number" placeholder="4" value={membre.nombre||""} onChange={e=>onChange({...membre,nombre:e.target.value})}/></div>
+    </div>)
+}
+
+// ═══════ TRONÇON EDITOR ═══════
+function TronconEditor({troncon,onChange,onRemove}){
+  const uM=(i,v)=>onChange({...troncon,membres:troncon.membres.map((m,j)=>j===i?v:m)});
+  const aM=()=>onChange({...troncon,membres:[...troncon.membres,{id:uid(),type:"diagonale",profil:"",catalogRef:"",dims:{},props:{},nombre:""}]});
+  const rM=i=>onChange({...troncon,membres:troncon.membres.filter((_,j)=>j!==i)});
+  return(<div style={card(K.acc2)}>
+    <button onClick={onRemove} style={{position:"absolute",top:8,right:8,background:"transparent",border:"none",color:K.danger,cursor:"pointer"}}>✕</button>
+    <div style={secL}><span style={{color:K.acc2}}>▦</span> {troncon.nom}</div>
+    <div style={{...row,...mg}}>
+      <div style={col}><label style={lb}>H bas (m)</label><input style={inp} type="number" placeholder="0" value={troncon.hauteurBas} onChange={e=>onChange({...troncon,hauteurBas:e.target.value})}/></div>
+      <div style={col}><label style={lb}>H haut (m)</label><input style={inp} type="number" placeholder="10" value={troncon.hauteurHaut} onChange={e=>onChange({...troncon,hauteurHaut:e.target.value})}/></div>
+      <div style={col}><label style={lb}>Forme</label><select style={sel} value={troncon.forme} onChange={e=>onChange({...troncon,forme:e.target.value})}>{SECTION_SHAPES.map(s=><option key={s}>{s}</option>)}</select></div>
+    </div>
+    <div style={{...row,...mg}}>
+      <div style={col}><label style={lb}>Larg.bas(m)</label><input style={inp} type="number" placeholder="3" value={troncon.largeurBas} onChange={e=>onChange({...troncon,largeurBas:e.target.value})}/></div>
+      <div style={col}><label style={lb}>Larg.haut(m)</label><input style={inp} type="number" placeholder="1.5" value={troncon.largeurHaut} onChange={e=>onChange({...troncon,largeurHaut:e.target.value})}/></div>
+    </div>
+    <div style={{marginTop:6,marginBottom:6}}><span style={{fontSize:8,fontWeight:900,letterSpacing:1.5,textTransform:"uppercase",color:K.dim}}>Profilés</span></div>
+    {troncon.membres.map((m,i)=><MemberEditor key={m.id} membre={m} onChange={v=>uM(i,v)} onRemove={()=>rM(i)}/>)}
+    <button style={btnA} onClick={aM}>+ Profilé</button>
+  </div>)
+}
+
+// ═══════ CABLE EDITOR ═══════
+function CableEditor({cable,onChange,onRemove}){
+  return(<div style={{background:K.bg,border:"1px solid "+K.border,borderRadius:8,padding:10,marginBottom:8,position:"relative"}}>
+    <button onClick={onRemove} style={{position:"absolute",top:8,right:8,background:"transparent",border:"none",color:K.danger,cursor:"pointer"}}>✕</button>
+    <div style={{...row,...mg,flexWrap:"wrap",gap:4}}>{CABLE_TYPES.map(t=><button key={t} style={chip(cable.type===t,K.purple)} onClick={()=>onChange({...cable,type:t})}>{t}</button>)}</div>
+    <div style={{...row,...mg}}>
+      <div style={col}><label style={lb}>Désignation</label><input style={inp} placeholder="ACSR 240/40" value={cable.designation} onChange={e=>onChange({...cable,designation:e.target.value})}/></div>
+      <div style={col}><label style={lb}>Nombre</label><input style={inp} type="number" placeholder="3" value={cable.nombre} onChange={e=>onChange({...cable,nombre:e.target.value})}/></div>
+    </div>
+    <div style={{...row,...mg}}>
+      <div style={col}><label style={lb}>Ø (mm)</label><input style={inp} type="number" placeholder="21.8" value={cable.diametre} onChange={e=>onChange({...cable,diametre:e.target.value})}/></div>
+      <div style={col}><label style={lb}>Section (mm²)</label><input style={inp} type="number" placeholder="282" value={cable.section} onChange={e=>onChange({...cable,section:e.target.value})}/></div>
+    </div>
+    <div style={mg}><label style={lb}>Remarque</label><input style={inp} placeholder="État, âme..." value={cable.remarque} onChange={e=>onChange({...cable,remarque:e.target.value})}/></div>
+  </div>)
+}
+
+// ═══════ SVG SKETCH ═══════
+function PylonSketch({survey,id}){
+  const{troncons,cables,hauteurTotale,pyloneId,structure,site}=survey;
+  const valid=troncons.filter(t=>t.hauteurBas!==""&&t.hauteurHaut!=="");
+  const totalH=parseFloat(hauteurTotale)||valid.reduce((mx,t)=>Math.max(mx,parseFloat(t.hauteurHaut)||0),30);
+  const W=520,H=740,pad=55,drawH=H-2*pad-80;
+  const yH=h=>pad+50+drawH-(h/totalH)*drawH;
+  const maxB=Math.max(...valid.map(t=>parseFloat(t.largeurBas)||3),3);
+  const xHalf=w=>(w/maxB)*(W*.3);const cx=W/2;
+  const cls=["#00ffc8","#00b4d8","#c49bff","#ff80ab","#ffa726","#ef5350","#ffd54f","#66bb6a"];
+  return(
+    <svg id={id} viewBox={"0 0 "+W+" "+H} style={{width:"100%",maxWidth:520,background:"#040810",borderRadius:10,border:"1px solid "+K.border}}>
+      <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#0e1a28" strokeWidth=".5"/></pattern></defs>
+      <rect width={W} height={H} fill="#040810"/><rect width={W} height={H} fill="url(#g)"/>
+      <rect x={10} y={8} width={W-20} height={42} rx="6" fill="#0e1319" stroke="#1a2332"/>
+      <text x={20} y={26} fill={K.accent} fontSize="12" fontWeight="900" fontFamily="monospace" letterSpacing="2">{pyloneId||"PYLÔNE"}</text>
+      <text x={20} y={42} fill={K.dim} fontSize="8" fontFamily="monospace">{structure||""} | {survey.typePylone||""} | H={totalH}m</text>
+      <text x={W-20} y={26} textAnchor="end" fill={K.dim} fontSize="8" fontFamily="monospace">{survey.timestamp?new Date(survey.timestamp).toLocaleDateString("fr-FR"):""}</text>
+      {survey.lat&&<text x={W-20} y={42} textAnchor="end" fill={K.dim} fontSize="7" fontFamily="monospace">GPS:{parseFloat(survey.lat).toFixed(5)},{parseFloat(survey.lng).toFixed(5)}</text>}
+      <line x1={pad} y1={yH(0)} x2={W-pad} y2={yH(0)} stroke="#253040" strokeWidth="2" strokeDasharray="8,4"/>
+      <text x={W-pad+5} y={yH(0)+4} fill={K.dim} fontSize="8" fontFamily="monospace">Sol</text>
+      {valid.map((t,idx)=>{
+        const hB=parseFloat(t.hauteurBas)||0,hH=parseFloat(t.hauteurHaut)||0;
+        const wB=parseFloat(t.largeurBas)||2,wH=parseFloat(t.largeurHaut)||wB*.7;
+        const yB=yH(hB),yT=yH(hH);const xBL=cx-xHalf(wB),xBR=cx+xHalf(wB),xTL=cx-xHalf(wH),xTR=cx+xHalf(wH);
+        const tc=cls[idx%cls.length];const nP=Math.max(2,Math.round((hH-hB)/2.5));const diags=[];
+        for(let i=0;i<nP;i++){const f1=i/nP,f2=(i+1)/nP;const y1=yB+(yT-yB)*f1,y2=yB+(yT-yB)*f2;
+          const x1L=xBL+(xTL-xBL)*f1,x1R=xBR+(xTR-xBR)*f1,x2L=xBL+(xTL-xBL)*f2,x2R=xBR+(xTR-xBR)*f2;
+          diags.push(<line key={"h"+idx+"_"+i} x1={x1L} y1={y1} x2={x1R} y2={y1} stroke={tc} strokeWidth=".4" opacity=".25"/>);
+          if(i%2===0){diags.push(<line key={"a"+idx+"_"+i} x1={x1L} y1={y1} x2={x2R} y2={y2} stroke={tc} strokeWidth=".6" opacity=".35"/>);
+            diags.push(<line key={"b"+idx+"_"+i} x1={x1R} y1={y1} x2={x2L} y2={y2} stroke={tc} strokeWidth=".6" opacity=".35"/>)}
+          else{diags.push(<line key={"a"+idx+"_"+i} x1={x2L} y1={y2} x2={x1R} y2={y1} stroke={tc} strokeWidth=".6" opacity=".35"/>);
+            diags.push(<line key={"b"+idx+"_"+i} x1={x2R} y1={y2} x2={x1L} y2={y1} stroke={tc} strokeWidth=".6" opacity=".35"/>)}}
+        return(<g key={t.id}>
+          <polygon points={xBL+","+yB+" "+xTL+","+yT+" "+xTR+","+yT+" "+xBR+","+yB} fill={tc} opacity=".05"/>
+          {diags}
+          <line x1={xBL} y1={yB} x2={xTL} y2={yT} stroke={tc} strokeWidth="2"/>
+          <line x1={xBR} y1={yB} x2={xTR} y2={yT} stroke={tc} strokeWidth="2"/>
+          <line x1={xBL} y1={yB} x2={xBR} y2={yB} stroke={tc} strokeWidth="1.2"/>
+          <line x1={xTL} y1={yT} x2={xTR} y2={yT} stroke={tc} strokeWidth="1.2"/>
+          <text x={xBR+10} y={(yB+yT)/2-8} fill={tc} fontSize="8" fontWeight="800" fontFamily="monospace">{t.nom}</text>
+          <text x={xBR+10} y={(yB+yT)/2+3} fill={K.dim} fontSize="7" fontFamily="monospace">{hB}→{hH}m</text>
+          <text x={cx} y={yB+12} textAnchor="middle" fill={K.dim} fontSize="7" fontFamily="monospace">{wB}m</text>
+          {t.membres.filter(m=>m.profil).slice(0,4).map((m,mi)=>{const mt=MEMBER_TYPES.find(x=>x.id===m.type);const yA=yT+12+mi*11;
+            return(<g key={m.id}><rect x={xTL-140} y={yA-8} width={132} height={10} rx="2" fill={mt?.color||K.dim} opacity=".12"/>
+              <text x={xTL-136} y={yA-1} fill={mt?.color||K.dim} fontSize="6.5" fontWeight="700" fontFamily="monospace">
+                {mt?.icon} {m.catalogRef||fmtP(m.profil,m.dims)}{m.nombre?" ×"+m.nombre:""}{m.props?.P?" ["+m.props.P+"kg/m]":""}
+              </text></g>)})}
+        </g>)})}
+      {cables.length>0&&<g><text x={pad} y={H-52} fill={K.purple} fontSize="9" fontWeight="900" fontFamily="monospace" letterSpacing="1.5">CÂBLES</text>
+        {cables.slice(0,4).map((c,i)=><text key={c.id} x={pad} y={H-38+i*12} fill={K.dim} fontSize="7.5" fontFamily="monospace">{c.type}: {c.designation||"—"} Ø{c.diametre||"?"}mm S={c.section||"?"}mm² {c.nombre?"×"+c.nombre:""}</text>)}</g>}
+      <rect x="2" y="2" width={W-4} height={H-4} fill="none" stroke={K.border} strokeWidth=".8" rx="10"/>
+      {/* Watermark */}
+      <text x={W-15} y={H-8} textAnchor="end" fill={K.dimmer} fontSize="7" fontFamily="monospace">ingénierie.com</text>
+    </svg>)
+}
+
+// ═══════ PDF EXPORT ═══════
+function exportPDF(survey){
+  const svgEl=document.getElementById("sketch-svg");
+  const svgData=svgEl?new XMLSerializer().serializeToString(svgEl):"";
+  const svgB64=svgEl?"data:image/svg+xml;base64,"+btoa(unescape(encodeURIComponent(svgData))):"";
+  const html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relevé '+survey.pyloneId+'</title>'+
+  '<style>@page{size:A4;margin:12mm}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Courier,monospace;font-size:9px;color:#1a1a1a;line-height:1.5;padding:8mm}'+
+  'h1{font-size:16px;border-bottom:2px solid #000;padding-bottom:3px;margin-bottom:6px}'+
+  'h2{font-size:11px;background:#eee;padding:3px 6px;margin:10px 0 4px;border-left:3px solid #333}'+
+  '.grid{display:grid;grid-template-columns:1fr 1fr;gap:3px 16px}.row{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px dotted #ddd}'+
+  '.lb{font-weight:bold;color:#555}table{width:100%;border-collapse:collapse;margin:4px 0}'+
+  'th{background:#333;color:#fff;padding:4px 6px;text-align:left;font-size:8px;text-transform:uppercase}'+
+  'td{padding:3px 6px;border-bottom:1px solid #ddd;font-size:8px}tr:nth-child(even){background:#f9f9f9}'+
+  '.sk{text-align:center;margin:8px 0}.sk img{max-width:100%;max-height:450px}'+
+  '.ft{margin-top:12px;padding-top:6px;border-top:1px solid #ccc;font-size:7px;color:#888;text-align:center}</style></head><body>'+
+  '<h1>RELEVÉ — '+survey.pyloneId+' — ingénierie.com</h1><div class="grid">'+
+  [["Site",survey.site],["Type",survey.typePylone],["Structure",survey.structure],["Hauteur",survey.hauteurTotale+"m"],
+   ["Emprise",(survey.empriseBase||"—")+"m"],["Verticalité",survey.verticalite+(survey.inclinaison?" ("+survey.inclinaison+"°)":"")],
+   ["GPS",survey.lat?parseFloat(survey.lat).toFixed(6)+", "+parseFloat(survey.lng).toFixed(6):"—"],
+   ["Date",survey.timestamp?new Date(survey.timestamp).toLocaleString("fr-FR"):"—"]].map(function(r){return'<div class="row"><span class="lb">'+r[0]+'</span><span>'+(r[1]||"—")+'</span></div>'}).join("")+
+  '</div>'+(svgB64?'<h2>CROQUIS</h2><div class="sk"><img src="'+svgB64+'"/></div>':'')+
+  '<h2>TRONÇONS & PROFILÉS</h2>'+
+  survey.troncons.map(function(t){return'<p style="font-weight:bold;margin:6px 0 2px;font-size:10px">'+t.nom+' — '+t.hauteurBas+'m→'+t.hauteurHaut+'m | '+t.forme+'</p>'+
+    '<table><tr><th>Élément</th><th>Profilé</th><th>Réf.</th><th>Nb</th><th>A(cm²)</th><th>P(kg/m)</th><th>Ix(cm⁴)</th><th>Iy(cm⁴)</th></tr>'+
+    t.membres.filter(function(m){return m.profil}).map(function(m){var mt=MEMBER_TYPES.find(function(x){return x.id===m.type});
+      return'<tr><td>'+(mt?mt.label:m.type)+'</td><td>'+fmtP(m.profil,m.dims)+'</td><td>'+(m.catalogRef||"Manuel")+'</td><td>'+(m.nombre||"—")+'</td><td>'+(m.props?.A||"—")+'</td><td>'+(m.props?.P||"—")+'</td><td>'+(m.props?.Ix||"—")+'</td><td>'+(m.props?.Iy||"—")+'</td></tr>'}).join("")+'</table>'}).join("")+
+  (survey.cables.length?'<h2>CÂBLES</h2><table><tr><th>Type</th><th>Désignation</th><th>Ø(mm)</th><th>S(mm²)</th><th>Nb</th><th>Remarque</th></tr>'+
+    survey.cables.map(function(c){return'<tr><td>'+c.type+'</td><td>'+(c.designation||"—")+'</td><td>'+(c.diametre||"—")+'</td><td>'+(c.section||"—")+'</td><td>'+(c.nombre||"—")+'</td><td>'+(c.remarque||"—")+'</td></tr>'}).join("")+'</table>':'')+
+  (survey.notes?'<h2>NOTES</h2><p>'+survey.notes+'</p>':'')+
+  '<div class="ft">ingénierie.com — Pylon Survey Pro — '+new Date().toLocaleString("fr-FR")+'</div>'+
+  '<script>window.onload=function(){window.print()}<\/script></body></html>';
+  var blob=new Blob([html],{type:"text/html"});window.open(URL.createObjectURL(blob),"_blank");
+}
+
+// ═══════ GPS ═══════
+function GPSCapture({lat,lng,accuracy,onCapture}){
+  const[loading,setLoading]=useState(false);const[error,setError]=useState("");
+  const capture=()=>{if(!navigator.geolocation){setError("GPS non supporté");return}setLoading(true);setError("");
+    navigator.geolocation.getCurrentPosition(pos=>{onCapture(pos.coords.latitude,pos.coords.longitude,pos.coords.accuracy);setLoading(false)},
+      err=>{setError("Erreur GPS");setLoading(false)},{enableHighAccuracy:true,timeout:15000})};
+  return(<div>
+    <div style={{...row,alignItems:"flex-end",...mg}}>
+      <div style={col}><label style={lb}>Latitude</label><input style={inp} value={lat} readOnly placeholder="—"/></div>
+      <div style={col}><label style={lb}>Longitude</label><input style={inp} value={lng} readOnly placeholder="—"/></div>
+      <button onClick={capture} disabled={loading} style={{...btnS,borderColor:K.acc2,color:K.acc2,padding:"9px 12px",whiteSpace:"nowrap"}}>{loading?"⏳":"📍"} GPS</button>
+    </div>
+    {accuracy&&<div style={{fontSize:8,color:K.dim,marginBottom:4}}>Précision: ±{parseFloat(accuracy).toFixed(1)}m</div>}
+    {error&&<div style={{fontSize:9,color:K.danger,marginBottom:4}}>{error}</div>}
+  </div>)
+}
+
+// ═══════ FORM ═══════
+function FormView({survey,setSurvey,onSave,onCancel}){
+  const[tab,setTab]=useState("geo");const fileRef=useRef(null);
+  const u=f=>v=>setSurvey(p=>({...p,[f]:typeof v==="object"&&v.target?v.target.value:v}));
+  const handlePhoto=e=>{const file=e.target.files?.[0];if(file){const r=new FileReader();r.onload=ev=>setSurvey(p=>({...p,photo:ev.target.result}));r.readAsDataURL(file)}};
+  const uT=(i,v)=>setSurvey(p=>({...p,troncons:p.troncons.map((t,j)=>j===i?v:t)}));
+  const aT=()=>setSurvey(p=>({...p,troncons:[...p.troncons,emptyT(p.troncons.length)]}));
+  const rT=i=>setSurvey(p=>({...p,troncons:p.troncons.filter((_,j)=>j!==i)}));
+  const uC=(i,v)=>setSurvey(p=>({...p,cables:p.cables.map((c,j)=>j===i?v:c)}));
+  const aC=()=>setSurvey(p=>({...p,cables:[...p.cables,emptyC()]}));
+  const rC=i=>setSurvey(p=>({...p,cables:p.cables.filter((_,j)=>j!==i)}));
+  const valid=survey.pyloneId&&survey.hauteurTotale;
+  return(<div>
+    <div style={{background:K.card+"ee",borderBottom:"1px solid "+K.border,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100,backdropFilter:"blur(16px)"}}>
+      <button onClick={onCancel} style={{...btnS,border:"none"}}>← Retour</button>
+      <span style={{fontSize:12,fontWeight:900}}>Relevé</span><div style={{width:55}}/>
+    </div>
+    <div style={{display:"flex",borderBottom:"1px solid "+K.border,background:K.card,position:"sticky",top:48,zIndex:99,overflowX:"auto"}}>
+      {[["geo","Géométrie"],["profils","Profilés"],["cables","Câbles"],["croquis","Croquis"]].map(([k,l])=>
+        <button key={k} style={{flex:1,padding:"9px 0",textAlign:"center",fontSize:10,fontWeight:900,letterSpacing:.8,textTransform:"uppercase",
+          color:tab===k?K.accent:K.dim,cursor:"pointer",fontFamily:"inherit",background:"transparent",border:"none",
+          borderBottom:"2px solid "+(tab===k?K.accent:"transparent")}} onClick={()=>setTab(k)}>{l}</button>)}
+    </div>
+    <div style={{padding:"10px 12px 120px"}}>
+      {tab==="geo"&&<>
+        <div style={card(K.accent)}><div style={secL}>📸 Photo</div>
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" onChange={handlePhoto} style={{display:"none"}}/>
+          {survey.photo?<div style={{position:"relative"}}><img src={survey.photo} alt="" style={{width:"100%",height:150,objectFit:"cover",borderRadius:8,border:"1px solid "+K.border}}/>
+            <button onClick={()=>setSurvey(p=>({...p,photo:null}))} style={{position:"absolute",top:5,right:5,background:K.bg+"cc",border:"1px solid "+K.border,borderRadius:6,color:K.danger,cursor:"pointer",padding:"4px 6px"}}>✕</button></div>
+          :<div onClick={()=>fileRef.current?.click()} style={{border:"2px dashed "+K.border,borderRadius:8,height:120,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:6,cursor:"pointer",color:K.dim,fontSize:11}}>📷 Capturer / Importer</div>}
+        </div>
+        <div style={card(K.warn)}><div style={secL}>⬡ Identification</div>
+          <div style={{...row,...mg}}>
+            <div style={col}><label style={lb}>ID Pylône *</label><input style={inp} placeholder="PYL-042" value={survey.pyloneId} onChange={u("pyloneId")}/></div>
+            <div style={col}><label style={lb}>Site / Ligne</label><input style={inp} placeholder="Ligne 225kV" value={survey.site} onChange={u("site")}/></div>
+          </div>
+          <div style={mg}><label style={lb}>Type</label><div style={{...row,flexWrap:"wrap",gap:4}}>{PYLON_TYPES.map(t=><button key={t} style={chip(survey.typePylone===t,K.warn)} onClick={()=>setSurvey(p=>({...p,typePylone:t}))}>{t}</button>)}</div></div>
+          <div style={mg}><label style={lb}>Structure</label><div style={{...row,flexWrap:"wrap",gap:4}}>{PYLON_STRUCTURES.map(s=><button key={s} style={chip(survey.structure===s,K.acc2)} onClick={()=>setSurvey(p=>({...p,structure:s}))}>{s}</button>)}</div></div>
+        </div>
+        <div style={card(K.purple)}><div style={secL}>📍 GPS</div>
+          <GPSCapture lat={survey.lat} lng={survey.lng} accuracy={survey.gpsAccuracy} onCapture={(la,ln,ac)=>setSurvey(p=>({...p,lat:String(la),lng:String(ln),gpsAccuracy:String(ac)}))}/>
+        </div>
+        <div style={card("#c49bff")}><div style={secL}>↕ Dimensions</div>
+          <div style={{...row,...mg}}>
+            <div style={col}><label style={lb}>Hauteur (m) *</label><input style={inp} type="number" placeholder="35" value={survey.hauteurTotale} onChange={u("hauteurTotale")}/></div>
+            <div style={col}><label style={lb}>Emprise (m)</label><input style={inp} type="number" placeholder="5" value={survey.empriseBase} onChange={u("empriseBase")}/></div>
+          </div>
+          <div style={mg}><label style={lb}>Verticalité</label><div style={{...row,gap:4,flexWrap:"wrap"}}>
+            {["OK","Légère incl.","Modérée","Forte"].map(v=><button key={v} style={chip(survey.verticalite===v,v==="OK"?"#66bb6a":v==="Forte"?K.danger:K.warn)} onClick={()=>setSurvey(p=>({...p,verticalite:v}))}>{v}</button>)}</div></div>
+          {survey.verticalite!=="OK"&&<div style={mg}><label style={lb}>Angle (°)</label><input style={{...inp,width:100}} type="number" placeholder="2.5" value={survey.inclinaison} onChange={u("inclinaison")}/></div>}
+        </div>
+        <div style={card(K.dim)}><div style={secL}>✎ Notes</div><textarea style={{...inp,minHeight:60,resize:"vertical"}} placeholder="Observations..." value={survey.notes} onChange={u("notes")}/></div>
+      </>}
+      {tab==="profils"&&<>
+        <div style={{fontSize:10,color:K.dim,marginBottom:12,lineHeight:1.7,background:K.gold+"08",border:"1px solid "+K.gold+"22",borderRadius:8,padding:10}}>
+          📖 <strong style={{color:K.gold}}>Catalogue normalisé</strong> — Sélectionnez un profilé standard pour auto-remplir les caractéristiques mécaniques.
+        </div>
+        {survey.troncons.map((t,i)=><TronconEditor key={t.id} troncon={t} onChange={v=>uT(i,v)} onRemove={()=>rT(i)}/>)}
+        <button style={btnA} onClick={aT}>+ Tronçon</button>
+      </>}
+      {tab==="cables"&&<>
+        {!survey.cables.length&&<div style={{textAlign:"center",padding:30,color:K.dimmer}}>Aucun câble</div>}
+        {survey.cables.map((c,i)=><CableEditor key={c.id} cable={c} onChange={v=>uC(i,v)} onRemove={()=>rC(i)}/>)}
+        <button style={btnA} onClick={aC}>+ Câble</button>
+      </>}
+      {tab==="croquis"&&<>
+        <PylonSketch survey={survey} id="sketch-svg"/>
+        <button onClick={()=>exportPDF(survey)} style={{...btnS,width:"100%",justifyContent:"center",marginTop:10,borderColor:K.accent,color:K.accent,padding:12}}>📄 Exporter PDF</button>
+        <div style={{...card(K.gold),marginTop:12}}><div style={secL}>📋 Nomenclature</div>
+          {survey.troncons.map(t=><div key={t.id} style={{marginBottom:8}}>
+            <div style={{fontSize:10,fontWeight:900,color:K.acc2,marginBottom:3}}>{t.nom} ({t.hauteurBas}→{t.hauteurHaut}m)</div>
+            {t.membres.filter(m=>m.profil).map(m=>{const mt=MEMBER_TYPES.find(x=>x.id===m.type);return(
+              <div key={m.id} style={{display:"flex",alignItems:"center",gap:5,marginBottom:3,flexWrap:"wrap"}}>
+                <span style={mTag(mt?.color||K.dim)}>{mt?.icon} {mt?.label}</span>
+                <span style={{fontSize:11,fontWeight:800}}>{m.catalogRef||fmtP(m.profil,m.dims)}</span>
+                {m.nombre&&<span style={{fontSize:9,color:K.dim}}>×{m.nombre}</span>}
+                {m.props?.A&&<span style={{fontSize:8,color:K.gold}}>A={m.props.A} P={m.props.P}kg/m</span>}
+              </div>)})}
+          </div>)}
+        </div>
+      </>}
+      <div style={{marginTop:16}}><button style={{...btnP,opacity:valid?1:.35}} disabled={!valid} onClick={onSave}>💾 Enregistrer</button></div>
+    </div>
+  </div>)
+}
+
+// ═══════ LIST ═══════
+function ListView({surveys,onNew,onView}){
+  return(<div>
+    <div style={{background:K.card+"ee",borderBottom:"1px solid "+K.border,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100,backdropFilter:"blur(16px)"}}>
+      <div style={{fontSize:12,fontWeight:900,letterSpacing:1.5,color:K.accent,textTransform:"uppercase",display:"flex",alignItems:"center",gap:8}}>
+        <span style={{fontSize:16}}>⬡</span> ingénierie.com
+      </div>
+      <span style={{background:K.accent,color:K.bg,fontSize:10,fontWeight:900,padding:"2px 7px",borderRadius:4}}>{surveys.length}</span>
+    </div>
+    <div style={{padding:"10px 12px 120px"}}>
+      {!surveys.length?<div style={{textAlign:"center",padding:"60px 20px"}}>
+        <div style={{fontSize:44,marginBottom:14,opacity:.3}}>⬡</div>
+        <p style={{fontSize:13,fontWeight:700,color:K.dim}}>Aucun relevé</p>
+        <p style={{fontSize:10,color:K.dimmer,marginTop:4}}>Appuyez sur + pour créer un relevé</p>
+      </div>:surveys.map((s,i)=><div key={s.id} onClick={()=>onView(i)} style={{background:K.card,border:"1px solid "+K.border,borderRadius:10,padding:12,marginBottom:10,cursor:"pointer",display:"flex",gap:10,alignItems:"center"}}>
+        {s.photo?<img src={s.photo} alt="" style={{width:46,height:46,borderRadius:7,objectFit:"cover",border:"1px solid "+K.border}}/>
+          :<div style={{width:46,height:46,borderRadius:7,background:K.bg,border:"1px solid "+K.border,display:"flex",alignItems:"center",justifyContent:"center",color:K.dimmer,fontSize:18}}>⬡</div>}
+        <div style={{flex:1}}>
+          <div style={{fontSize:13,fontWeight:900}}>{s.pyloneId}</div>
+          <div style={{fontSize:9,color:K.dim}}>{s.site||"—"} · {s.structure||""}</div>
+          <div style={{display:"flex",gap:6,marginTop:2,fontSize:9,color:K.dimmer,flexWrap:"wrap"}}>
+            <span style={{color:K.accent}}>{s.hauteurTotale}m</span>
+            <span>{s.troncons.length} tronç.</span>
+            <span>{s.troncons.reduce((n,t)=>n+t.membres.filter(m=>m.profil).length,0)} profilés</span>
+            {s.cables.length>0&&<span style={{color:K.purple}}>{s.cables.length} câble{s.cables.length>1?"s":""}</span>}
+            {s.lat&&<span style={{color:K.acc2}}>📍</span>}
+          </div>
+        </div>
+      </div>)}
+    </div>
+    <button onClick={onNew} style={{position:"fixed",bottom:20,right:20,width:56,height:56,borderRadius:"50%",
+      background:"linear-gradient(135deg,"+K.accent+",#00b89c)",color:K.bg,border:"none",cursor:"pointer",
+      display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 20px "+K.accent+"44",zIndex:200,fontSize:28,fontWeight:900}}>+</button>
+  </div>)
+}
+
+// ═══════ DETAIL ═══════
+function DetailView({survey,onBack,onEdit}){
+  return(<div>
+    <div style={{background:K.card+"ee",borderBottom:"1px solid "+K.border,padding:"12px 14px",display:"flex",alignItems:"center",justifyContent:"space-between",position:"sticky",top:0,zIndex:100}}>
+      <button onClick={onBack} style={{...btnS,border:"none"}}>← Liste</button>
+      <span style={{fontSize:12,fontWeight:900}}>{survey.pyloneId}</span>
+      <button onClick={onEdit} style={btnS}>Modifier</button>
+    </div>
+    <div style={{padding:"10px 12px 80px"}}>
+      {survey.photo&&<img src={survey.photo} alt="" style={{width:"100%",height:160,objectFit:"cover",borderRadius:10,border:"1px solid "+K.border,marginBottom:12}}/>}
+      <div style={card(K.warn)}><div style={secL}>Identification</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"5px 14px"}}>
+          {[["ID",survey.pyloneId],["Site",survey.site],["Type",survey.typePylone],["Structure",survey.structure]].map(([l,v])=>
+            <div key={l}><span style={{fontSize:8,color:K.dimmer,textTransform:"uppercase"}}>{l}</span><div style={{fontSize:12,fontWeight:800}}>{v||"—"}</div></div>)}
+        </div>
+        {survey.lat&&<div style={{marginTop:6,fontSize:9,color:K.acc2}}>📍 {parseFloat(survey.lat).toFixed(6)}, {parseFloat(survey.lng).toFixed(6)}</div>}
+      </div>
+      <div style={card(K.acc2)}><div style={secL}>Croquis</div><PylonSketch survey={survey} id="sketch-svg"/>
+        <button onClick={()=>exportPDF(survey)} style={{...btnS,width:"100%",justifyContent:"center",marginTop:8,borderColor:K.accent,color:K.accent,padding:10}}>📄 Exporter PDF</button>
+      </div>
+      <div style={card(K.gold)}><div style={secL}>Profilés</div>
+        {survey.troncons.map(t=><div key={t.id} style={{marginBottom:8}}>
+          <div style={{fontSize:10,fontWeight:900,color:K.acc2,marginBottom:3}}>{t.nom} ({t.hauteurBas}→{t.hauteurHaut}m)</div>
+          {t.membres.filter(m=>m.profil).map(m=>{const mt=MEMBER_TYPES.find(x=>x.id===m.type);return(
+            <div key={m.id} style={{background:K.bg,borderRadius:6,padding:7,marginBottom:3}}>
+              <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap"}}>
+                <span style={mTag(mt?.color||K.dim)}>{mt?.icon} {mt?.label}</span>
+                <span style={{fontSize:11,fontWeight:800}}>{m.catalogRef||fmtP(m.profil,m.dims)}</span>
+                {m.nombre&&<span style={{fontSize:9,color:K.dim}}>×{m.nombre}</span>}
+              </div>
+              {m.props?.A&&<div style={{display:"flex",gap:8,fontSize:8,color:K.gold,marginTop:3}}>
+                <span>A={m.props.A}cm²</span><span>P={m.props.P}kg/m</span><span>Ix={m.props.Ix}cm⁴</span><span>Iy={m.props.Iy}cm⁴</span>
+              </div>}
+            </div>)})}
+        </div>)}
+      </div>
+      {survey.cables.length>0&&<div style={card(K.purple)}><div style={secL}>Câbles</div>
+        {survey.cables.map(c=><div key={c.id} style={{background:K.bg,borderRadius:6,padding:7,marginBottom:3}}>
+          <div style={{fontSize:11,fontWeight:800,color:K.purple}}>{c.type}: {c.designation||"—"}</div>
+          <div style={{fontSize:9,color:K.dim}}>Ø{c.diametre}mm · S={c.section}mm² {c.nombre?"×"+c.nombre:""}</div>
+        </div>)}</div>}
+      {survey.notes&&<div style={card(K.dim)}><div style={secL}>Notes</div><p style={{fontSize:11,color:K.dim,margin:0,lineHeight:1.6}}>{survey.notes}</p></div>}
+    </div>
+  </div>)
+}
+
+// ═══════ APP ═══════
+function App(){
+  const[surveys,setSurveys]=useState(()=>loadData());
+  const[view,setView]=useState("list");
+  const[selIdx,setSelIdx]=useState(null);
+  const[current,setCurrent]=useState(null);
+  const[toast,setToast]=useState(false);
+
+  useEffect(()=>{saveData(surveys)},[surveys]);
+
+  const showToast=()=>{setToast(true);setTimeout(()=>setToast(false),2000)};
+  const handleSave=()=>{
+    const s={...current,timestamp:new Date().toISOString()};
+    if(selIdx!==null&&surveys.some(x=>x.id===s.id))setSurveys(p=>p.map(x=>x.id===s.id?s:x));
+    else setSurveys(p=>[s,...p]);
+    setView("list");setCurrent(null);setSelIdx(null);showToast()};
+
+  return(<div style={{maxWidth:540,margin:"0 auto",minHeight:"100vh",background:K.bg}}>
+    {view==="list"&&<ListView surveys={surveys} onNew={()=>{setCurrent(emptyS());setView("form")}} onView={i=>{setSelIdx(i);setView("detail")}}/>}
+    {view==="form"&&current&&<FormView survey={current} setSurvey={setCurrent} onSave={handleSave} onCancel={()=>{setView(selIdx!==null?"detail":"list");setCurrent(null)}}/>}
+    {view==="detail"&&selIdx!==null&&<DetailView survey={surveys[selIdx]} onBack={()=>{setSelIdx(null);setView("list")}} onEdit={()=>{setCurrent({...surveys[selIdx]});setView("form")}}/>}
+    <div style={{position:"fixed",bottom:80,left:"50%",transform:"translateX(-50%) translateY("+(toast?0:20)+"px)",
+      background:K.accent,color:K.bg,padding:"9px 20px",borderRadius:8,fontSize:11,fontWeight:900,fontFamily:"inherit",
+      opacity:toast?1:0,transition:"all .3s",zIndex:300,pointerEvents:"none"}}>✓ Enregistré</div>
+  </div>)
+}
+
+ReactDOM.render(<App/>,document.getElementById('root'));
+</script>
+</body>
+</html>
